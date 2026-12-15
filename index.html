@@ -1,0 +1,134 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Fighter Jet</title>
+<meta name="claude:search" content="A playable 2D top-down fighter jet game in the browser. Steer a jet over a twilight sky, fire missiles at red enemy jets, and dodge storm clouds while the difficulty rises. Looks like a classic arcade dogfight shooter; port of a C++ OpenGL class project.">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<style>
+:root{--bg:#1b1f3b;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#10132b}}
+:root[data-theme="dark"]{--bg:#10132b}
+html{scroll-padding-top:env(safe-area-inset-top,0px);height:100%}
+body{margin:0;height:100%;background:var(--bg);overflow:hidden;touch-action:none;user-select:none}
+canvas{display:block;width:100%;height:100%}
+#t{display:none;position:fixed;left:0;right:0;bottom:calc(10px + env(safe-area-inset-bottom,0px));justify-content:space-between;padding:0 12px}
+#t div{display:flex;gap:10px}
+#t button{width:72px;height:72px;border-radius:50%;border:2px solid rgba(255,255,255,.5);background:rgba(255,255,255,.15);color:#fff;font:600 16px system-ui,sans-serif}
+@media (pointer:coarse){#t{display:flex}}
+</style>
+</head>
+<body>
+<canvas id="c"></canvas>
+<div id="t"><div><button data-k="a">&#9664;</button><button data-k="d">&#9654;</button></div><div><button data-k="w">Fast</button><button data-k=" ">Fire</button></div></div>
+<script>
+const cv=document.getElementById('c'),ctx=cv.getContext('2d'),PI=Math.PI,R=Math.random;
+let W=1000,H=700;
+function rs(){const r=cv.getBoundingClientRect();W=cv.width=Math.max(300,r.width|0);H=cv.height=Math.max(300,r.height|0)}
+addEventListener('resize',rs);rs();
+let px,py,pa,thr,fireCd,spawnT,stormT,ammoT,trailT,invT,hp,ammo,score,level,best=0,state='play';
+let bullets,enemies,dots,storms;const keys={};
+const sx=[],cl=[];for(let i=0;i<100;i++)sx.push([R(),R(),R()*1.5+.5]);for(let i=0;i<8;i++)cl.push([R(),R(),.6+R()]);
+function reset(){px=py=pa=0;thr=1;fireCd=0;spawnT=1;stormT=2;ammoT=0;trailT=0;invT=0;hp=100;ammo=30;score=0;level=1;bullets=[];enemies=[];dots=[];storms=[];state='play'}
+reset();
+const wrap=(v,m)=>((v%m)+m)%m;
+function norm(d){while(d>PI)d-=2*PI;while(d<-PI)d+=2*PI;return d}
+const aabb=(ax,ay,ar,bx,by,br)=>Math.abs(ax-bx)<ar+br&&Math.abs(ay-by)<ar+br;
+const dmg=n=>{if(invT>0)return;hp-=n;invT=.8};
+function shoot(){if(fireCd>0||ammo<=0)return;fireCd=.2;ammo--;const s=Math.sin(pa),c=Math.cos(pa);
+ for(const k of[-1,1])bullets.push({x:px+s*30+c*12*k,y:py+c*30-s*12*k,vx:s*800,vy:c*800,life:1.1,enemy:false,dead:false})}
+function update(dt){
+ if(state!=='play')return;
+ let turn=0;if(keys.a||keys.arrowleft)turn--;if(keys.d||keys.arrowright)turn++;
+ pa+=turn*2.7*dt;
+ if(keys.w||keys.arrowup)thr+=dt;if(keys.s||keys.arrowdown)thr-=dt;
+ thr=Math.min(1.5,Math.max(.6,thr));
+ const sp=300*thr;px+=Math.sin(pa)*sp*dt;py+=Math.cos(pa)*sp*dt;
+ fireCd-=dt;invT-=dt;if(keys[' '])shoot();
+ ammoT+=dt;if(ammoT>.5){ammoT=0;if(ammo<30)ammo++}
+ trailT+=dt;if(trailT>.045){trailT=0;dots.push({x:px-Math.sin(pa)*28,y:py-Math.cos(pa)*28,life:1.3})}
+ dots.forEach(d=>d.life-=dt);dots=dots.filter(d=>d.life>0);
+ level=1+Math.floor(score/300);
+ spawnT-=dt;
+ if(spawnT<=0){spawnT=Math.max(1,3-level*.25);
+  if(enemies.length<2+level){const an=R()*2*PI,x=px+Math.sin(an)*800,y=py+Math.cos(an)*800;
+   enemies.push({x,y,a:Math.atan2(px-x,py-y),cd:1.5+R(),dead:false})}}
+ stormT-=dt;
+ if(stormT<=0){stormT=Math.max(2,5-level*.3);
+  if(storms.length<5){const an=R()*2*PI,d=600+R()*400;storms.push({x:px+Math.sin(an)*d,y:py+Math.cos(an)*d,r:45+R()*30})}}
+ for(const b of bullets){b.x+=b.vx*dt;b.y+=b.vy*dt;b.life-=dt}
+ for(const e of enemies){
+  const dx=px-e.x,dy=py-e.y,diff=norm(Math.atan2(dx,dy)-e.a),tr=(1.7+level*.1)*dt;
+  e.a+=Math.max(-tr,Math.min(tr,diff));
+  const s=190+level*12;e.x+=Math.sin(e.a)*s*dt;e.y+=Math.cos(e.a)*s*dt;e.cd-=dt;
+  if(e.cd<=0&&Math.abs(diff)<.18&&Math.hypot(dx,dy)<650){
+   e.cd=Math.max(.8,2.2-level*.15)+R()*.5;
+   bullets.push({x:e.x+Math.sin(e.a)*30,y:e.y+Math.cos(e.a)*30,vx:Math.sin(e.a)*500,vy:Math.cos(e.a)*500,life:1.8,enemy:true,dead:false})}}
+ for(const b of bullets){if(b.enemy||b.dead)continue;
+  for(const e of enemies)if(!e.dead&&aabb(b.x,b.y,4,e.x,e.y,26)){b.dead=e.dead=true;score+=50;break}}
+ for(const b of bullets)for(const s of storms)if(Math.hypot(b.x-s.x,b.y-s.y)<s.r*.8)b.dead=true;
+ for(const b of bullets)if(b.enemy&&!b.dead&&aabb(b.x,b.y,5,px,py,20)){b.dead=true;dmg(10)}
+ for(const e of enemies)if(!e.dead&&aabb(e.x,e.y,28,px,py,20)){e.dead=true;dmg(25)}
+ for(const s of storms)if(Math.hypot(s.x-px,s.y-py)<s.r*.85+12)dmg(15);
+ bullets=bullets.filter(b=>b.life>0&&!b.dead);
+ enemies=enemies.filter(e=>!e.dead);
+ storms=storms.filter(s=>Math.hypot(s.x-px,s.y-py)<1800);
+ if(hp<=0){hp=0;state='over';if(score>best)best=score}
+}
+const circ=(x,y,r)=>{ctx.beginPath();ctx.arc(x,y,r,0,7);ctx.fill()};
+function poly(c,p){ctx.fillStyle=c;ctx.beginPath();ctx.moveTo(p[0],p[1]);for(let i=2;i<p.length;i+=2)ctx.lineTo(p[i],p[i+1]);ctx.closePath();ctx.fill()}
+function jet(x,y,ang,sc,body,wing){
+ ctx.save();ctx.translate(x,y);ctx.rotate(-ang);ctx.scale(sc,sc);
+ const f=10+R()*10;poly('#ff8c26',[-5,-22,5,-22,0,-22-f]);
+ poly(wing,[8,6,40,-26,40,-32,10,-24]);poly(wing,[-8,6,-40,-26,-40,-32,-10,-24]);
+ poly(wing,[6,-16,18,-32,18,-36,5,-28]);poly(wing,[-6,-16,-18,-32,-18,-36,-5,-28]);
+ poly(body,[0,42,9,10,11,-26,0,-20,-11,-26,-9,10]);
+ poly('#7dd4fc',[0,26,5,10,0,4,-5,10]);ctx.restore()}
+function storm(s){const{x,y,r}=s;ctx.fillStyle='rgba(56,46,94,.9)';circ(x,y,r);circ(x-r*.8,y-r*.2,r*.65);circ(x+r*.8,y-r*.25,r*.7);
+ ctx.strokeStyle='#ffe047';ctx.lineWidth=2;ctx.beginPath();ctx.moveTo(x+6,y+r*.4);ctx.lineTo(x-8,y);ctx.lineTo(x+4,y-2);ctx.lineTo(x-10,y-r*.45);ctx.stroke()}
+function draw(){
+ ctx.setTransform(1,0,0,-1,0,H);
+ const g=ctx.createLinearGradient(0,0,0,H);g.addColorStop(0,'#b06179');g.addColorStop(.45,'#423870');g.addColorStop(1,'#1c2145');
+ ctx.fillStyle=g;ctx.fillRect(0,0,W,H);
+ for(const[a,b,r]of sx){ctx.fillStyle='rgba(255,255,255,'+(.5+r/4)+')';circ(wrap(a*W-px*.2,W),wrap(b*H-py*.2,H),r)}
+ ctx.fillStyle='rgba(255,255,255,.1)';
+ for(const[a,b,s]of cl){const x=wrap(a*(W+500)-px*.5,W+500)-250,y=wrap(b*(H+500)-py*.5,H+500)-250;
+  circ(x,y,60*s);circ(x-55*s,y-12*s,42*s);circ(x+55*s,y-14*s,46*s);circ(x+20*s,y+18*s,44*s)}
+ ctx.save();ctx.translate(W/2-px,H/2-py);
+ for(const d of dots){ctx.fillStyle='rgba(255,171,235,'+d.life/1.3+')';circ(d.x,d.y,3)}
+ storms.forEach(storm);
+ for(const e of enemies)jet(e.x,e.y,e.a,.9,'#f04545','#801c1c');
+ for(const b of bullets){ctx.fillStyle=b.enemy?'#f77070':'#fce68a';circ(b.x,b.y,b.enemy?5:4)}
+ if(state!=='over'&&!(invT>0&&Math.floor(invT*20)%2))jet(px,py,pa,.9,'#f5eed6','#c9b88f');
+ ctx.restore();
+ ctx.setTransform(1,0,0,1,0,0);
+ ctx.fillStyle='rgba(255,255,255,.12)';ctx.fillRect(10,10,550,40);
+ ctx.fillStyle='#fff';ctx.font='16px Helvetica,Arial,sans-serif';
+ ctx.fillText('Score: '+score+'   Health: '+hp+'   Missiles: '+ammo+'   Level: '+level+'   Best: '+best,22,36);
+ ctx.fillStyle='#5eebd4';ctx.fillRect(10,54,hp*5.5,4);
+ ctx.fillStyle='#fff';ctx.font='11px Helvetica,Arial,sans-serif';
+ ctx.fillText('A/D turn   W/S speed   SPACE fire   P pause   R restart',10,H-12);
+ ctx.font='18px Helvetica,Arial,sans-serif';ctx.textAlign='center';
+ if(state==='pause')ctx.fillText('PAUSED \u2013 press P to resume',W/2,H/2);
+ if(state==='over'){ctx.fillText('GAME OVER',W/2,H/2-20);ctx.fillText('Score '+score+'   Best '+best+' \u2013 press SPACE or R to play again',W/2,H/2+10)}
+ ctx.textAlign='left';
+}
+addEventListener('keydown',e=>{
+ const k=e.key.toLowerCase();
+ if(k===' '||k.startsWith('arrow'))e.preventDefault();
+ keys[k]=true;
+ if(k==='p'){if(state==='play')state='pause';else if(state==='pause')state='play'}
+ if(k==='r'||(k===' '&&state==='over'))reset();
+});
+addEventListener('keyup',e=>{keys[e.key.toLowerCase()]=false});
+document.querySelectorAll('#t button').forEach(b=>{
+ const k=b.dataset.k;
+ b.addEventListener('pointerdown',e=>{e.preventDefault();keys[k]=true;if(k===' '&&state==='over')reset()});
+ for(const ev of['pointerup','pointerleave','pointercancel'])b.addEventListener(ev,()=>{keys[k]=false});
+});
+let last=performance.now();
+function loop(t){const dt=Math.min(.05,(t-last)/1000);last=t;update(dt);draw();requestAnimationFrame(loop)}
+requestAnimationFrame(loop);
+</script>
+</body>
+</html>
